@@ -11,7 +11,7 @@ BASE_TAG ?= latest
 export HERMES_BASE_TAG = $(BASE_TAG)
 
 .DEFAULT_GOAL := help
-.PHONY: help build up down restart logs shell verify data-dir base-digest rtk-digest lint
+.PHONY: help build up down restart logs shell webapp verify data-dir base-digest rtk-digest lint
 
 help: ## Show this help
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -34,6 +34,16 @@ logs: ## Follow container logs
 
 shell: ## Root shell in the running container
 	$(COMPOSE) exec hermes bash
+
+# Hermes v1.0.0 moved the web UI into the gateway: it is configured in the
+# agent's own config.yaml, not by environment, so compose cannot set it. Run
+# once per data volume (idempotent). The values must match compose.yaml (the
+# container side of the port mapping) and scripts/healthcheck.sh.
+webapp: ## Serve the web UI from the gateway on 0.0.0.0:9119 (Hermes >= v1.0.0)
+	$(COMPOSE) exec -u hermes hermes hermes config set webapp.host 0.0.0.0
+	$(COMPOSE) exec -u hermes hermes hermes config set webapp.port 9119
+	$(COMPOSE) exec -u hermes hermes hermes config set webapp.enabled true
+	$(COMPOSE) restart
 
 data-dir: ## Create the data volume with the ownership the image expects
 	@mkdir -p $${HERMES_DATA_DIR:-./data}

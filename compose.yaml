@@ -88,8 +88,14 @@ services:
     # one address cannot be reached on the public interface, which is what
     # stops Docker's own iptables rules from punching through the host
     # firewall. HERMES_BIND_ADDR must be the 100.64.0.0/10 address.
+    #
+    # Since Hermes v1.0.0 the web UI is served by the gateway itself (the
+    # `webapp:` block in /opt/data/config.yaml), not by a separate s6
+    # dashboard service. Inside the container it always listens on 9119 --
+    # `make webapp` writes webapp.host 0.0.0.0 / webapp.port 9119 -- so only
+    # the host side of this mapping is configurable.
     ports:
-      - "${HERMES_BIND_ADDR}:${HERMES_DASHBOARD_PORT:-9119}:${HERMES_DASHBOARD_PORT:-9119}"
+      - "${HERMES_BIND_ADDR}:${HERMES_DASHBOARD_PORT:-9119}:9119"
 
     volumes:
       # Every piece of durable state -- config.yaml, .env, API keys, sessions,
@@ -113,14 +119,20 @@ services:
       PGID: "${HERMES_GID:-10000}"
       TZ: "${TZ:-Europe/Paris}"
 
-      # ── Dashboard ────────────────────────────────────────
-      HERMES_DASHBOARD: "1"
-      # Must be 0.0.0.0 for the port mapping to reach it. The container is
-      # alone on its own bridge and the host side is tailnet-only, so this is
-      # not the exposure it looks like.
-      HERMES_DASHBOARD_HOST: "0.0.0.0"
-      HERMES_DASHBOARD_PORT: "${HERMES_DASHBOARD_PORT:-9119}"
-      # A non-loopback dashboard with no auth provider fails closed at startup
+      # ── Web UI sign-in ───────────────────────────────────
+      # No HERMES_DASHBOARD / _HOST / _PORT any more: since v1.0.0 those only
+      # drive the image's legacy s6 dashboard slot, which must stay off so
+      # it does not compete with the gateway for the port. The address lives
+      # in config.yaml (`make webapp`). webapp.host is 0.0.0.0 so the port
+      # mapping reaches it; the container is alone on its own bridge and the
+      # host side is tailnet-only, so this is not the exposure it looks like.
+      #
+      # The sign-in variables kept their HERMES_DASHBOARD_* names upstream
+      # and gate the gateway's web UI too. The gateway is the container's
+      # CMD and inherits this environment, so they need not be copied into
+      # /opt/data/.env as the migration tool suggests.
+      #
+      # A non-loopback listener with no auth provider fails closed at startup
       # rather than serving an unauthenticated admin surface.
       HERMES_DASHBOARD_BASIC_AUTH_USERNAME: "${HERMES_DASHBOARD_BASIC_AUTH_USERNAME}"
       HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: "${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD}"

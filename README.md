@@ -11,8 +11,9 @@ deploys this stack.
 
 ```sh
 cp .env.example .env && chmod 0600 .env
-$EDITOR .env            # set HERMES_BIND_ADDR and the dashboard password
+$EDITOR .env            # set HERMES_BIND_ADDR and the web UI password
 make up
+make webapp             # once per data volume: serve the web UI (Hermes >= v1.0.0)
 make verify             # confirm rtk and the shims actually took effect
 ```
 
@@ -22,12 +23,54 @@ make verify             # confirm rtk and the shims actually took effect
 > providers are registered"* — an error that points at the wrong thing.
 > `openssl rand -hex 32` is safely over the line.
 
+The container reports `unhealthy` until `make webapp` has run: the health
+probe is the web UI's `/api/health`, and without the `webapp:` block the
+gateway does not listen on a fixed port.
+
 The agent has no LLM provider until you run the wizard once:
 
 ```sh
 docker run -it --rm -v "$PWD/data:/opt/data" nousresearch/hermes-agent:latest setup
 make restart
 ```
+
+## Upgrading from v0.22.x to v1.0.0
+
+v1.0.0 retires the image's s6 **dashboard** service. The web UI is now served
+by the gateway itself (the container's `gateway run`), configured by a
+`webapp:` block in `/opt/data/config.yaml` rather than by `HERMES_DASHBOARD=1`
+/ `_HOST` / `_PORT`. `hermes gateway migrate --backends --apply` cannot do this
+for a container — it reports *"s6 dashboard cannot be migrated
+automatically"* — so this repo does it instead:
+
+- `compose.yaml` no longer sets `HERMES_DASHBOARD`, `_HOST` or `_PORT`, so the
+  legacy s6 slot stays parked and does not fight the gateway for the port.
+- The port mapping now targets a fixed **9119** inside the container;
+  `HERMES_DASHBOARD_PORT` in `.env` still picks the host-side port, so the
+  URL you use does not change.
+- `HERMES_DASHBOARD_BASIC_AUTH_*` keep their names and still gate the web UI.
+  They stay in the container environment, which the gateway inherits — no
+  need to copy them into `/opt/data/.env`.
+- The healthcheck probes `/api/health` on 9119 (public, 200 when serving).
+
+On the server, in this order:
+
+```sh
+git pull                                   # this repo, or redeploy via Ansible
+make build BASE_TAG=v1.0.0                 # or pull the v1.0.0 image from CI
+docker compose up -d --remove-orphans      # recreate without HERMES_DASHBOARD=1
+make webapp                                # writes webapp.{host,port,enabled}, restarts
+docker compose ps                          # should turn healthy within ~1 min
+```
+
+`make webapp` is idempotent. If the deployment is driven by the Ansible role
+in `hermes-server`, have it run the same three `hermes config set` commands
+(as user `hermes`) after the container is up.
+
+Other v1.0.0 changes worth knowing on this stack: `/reload-mcp` and
+`/reload-skills` became `/reload mcp` and `/reload skills`; `/yolo` is
+admin-only and private-chat-only; generic webhook senders must use
+`X-Webhook-Signature-V2` + `X-Webhook-Timestamp`.
 
 ## What rtk does here
 
@@ -114,7 +157,7 @@ in the data volume, so it survives a container recreate.
 - `HERMES_YOLO_MODE=0` stated explicitly.
 - Per-container log caps, so an agent that logs every tool call cannot fill a
   small VPS's disk.
-- Dashboard still published to the tailnet address only, never `0.0.0.0`.
+- Web UI still published to the tailnet address only, never `0.0.0.0`.
 - The Docker socket is **not** mounted, and the compose file says why.
 
 `read_only: true` is left off deliberately — s6 writes to `/run` and Playwright
@@ -136,7 +179,7 @@ agents/AGENTS.md                  read-only context file: how to use rtk
 config/security.recommended.yaml  reference for the agent's own config.yaml
 scripts/install-rtk.sh            pinned, checksum-verified rtk install
 scripts/install-shims.sh          shim generation, the levels, the bypass
-scripts/healthcheck.sh            dashboard liveness probe
+scripts/healthcheck.sh            web UI liveness probe (/api/health)
 ```
 
 ## CI

@@ -240,15 +240,17 @@ jobs:
           # set compose.yaml uses, checked for permission failures during s6
           # init. Boot problems from cap_drop show up here and nowhere else.
           mkdir -p /tmp/ci-data && chmod 777 /tmp/ci-data
+          # Since v1.0.0 the gateway serves the web UI itself, configured in
+          # config.yaml rather than by HERMES_DASHBOARD* env -- the same block
+          # `make webapp` writes on a real deployment.
+          printf 'webapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9119\n' \
+            > /tmp/ci-data/config.yaml
           docker run -d --name ci-boot \
             --security-opt no-new-privileges \
             --cap-drop ALL \
             --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE \
             --cap-add SETUID --cap-add SETGID --cap-add KILL \
             --pids-limit 512 \
-            -e HERMES_DASHBOARD=1 \
-            -e HERMES_DASHBOARD_HOST=0.0.0.0 \
-            -e HERMES_DASHBOARD_PORT=9119 \
             -e HERMES_DASHBOARD_BASIC_AUTH_USERNAME=ci \
             -e HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=ci-test-password \
             -e "HERMES_DASHBOARD_BASIC_AUTH_SECRET=$(openssl rand -hex 32)" \
@@ -256,7 +258,7 @@ jobs:
             -v /tmp/ci-data:/opt/data \
             hermes-agent-rtk:ci gateway run
 
-          # s6 init, a config migration and the dashboard bind all happen
+          # s6 init, a config migration and the gateway's web UI bind all happen
           # before anything listens; poll rather than guess at a sleep.
           for i in $(seq 1 30); do
             if docker exec ci-boot /opt/rtk/bin/healthcheck.sh 2>/dev/null; then
