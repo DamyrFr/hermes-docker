@@ -4,20 +4,23 @@
 # binary looks exactly like a working container.
 
 COMPOSE  ?= docker compose
-IMAGE    ?= hermes-agent-rtk:latest
+IMAGE    ?= damyr/hermes-docker:latest
 # Upstream tag every target builds on. CI overrides it with the git tag on a
 # release; locally there is rarely a reason to change it.
 BASE_TAG ?= latest
 export HERMES_BASE_TAG = $(BASE_TAG)
 
 .DEFAULT_GOAL := help
-.PHONY: help build up down restart logs shell webapp verify data-dir base-digest rtk-digest lint
+.PHONY: help pull build up down restart logs shell webapp verify data-dir base-digest rtk-digest lint
 
 help: ## Show this help
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) \
 	  | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-build: ## Build the image
+pull: ## Pull the published image (HERMES_IMAGE in .env)
+	$(COMPOSE) pull
+
+build: ## Build the image locally
 	$(COMPOSE) build
 
 up: data-dir ## Build if needed and start the stack

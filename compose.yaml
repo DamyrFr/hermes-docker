@@ -26,7 +26,9 @@ services:
       # otherwise keep using whatever `latest` resolved to the first time it
       # was pulled. Costs one registry round-trip per build.
       pull: true
-    image: "${HERMES_IMAGE:-hermes-agent-rtk:latest}"
+    # The image CI publishes from this repo. `docker compose pull` fetches
+    # it; `make build` rebuilds it locally under the same name instead.
+    image: "${HERMES_IMAGE:-damyr/hermes-docker:latest}"
     container_name: "${HERMES_CONTAINER_NAME:-hermes}"
     command: gateway run
 
@@ -169,7 +171,11 @@ services:
     # ps`, and overrides the image's -- so it is the one that governs the
     # running container. Keep the two in sync.
     healthcheck:
-      test: ["CMD", "/opt/rtk/bin/healthcheck.sh"]
+      # Inlined rather than calling /opt/rtk/bin/healthcheck.sh: images
+      # published before the v1.0.0 web UI move carry a script that reports
+      # healthy whenever HERMES_DASHBOARD is unset, which is now always. Same
+      # probe as the script -- keep the two in sync.
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--output", "/dev/null", "--max-time", "4", "http://127.0.0.1:9119/api/health"]
       interval: 30s
       timeout: 6s
       # start-period generous: a cold start pulls model config, migrates the

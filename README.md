@@ -12,6 +12,7 @@ deploys this stack.
 ```sh
 cp .env.example .env && chmod 0600 .env
 $EDITOR .env            # set HERMES_BIND_ADDR and the web UI password
+make pull               # damyr/hermes-docker, built by CI -- or `make build`
 make up
 make webapp             # once per data volume: serve the web UI (Hermes >= v1.0.0)
 make verify             # confirm rtk and the shims actually took effect
@@ -30,7 +31,7 @@ gateway does not listen on a fixed port.
 The agent has no LLM provider until you run the wizard once:
 
 ```sh
-docker run -it --rm -v "$PWD/data:/opt/data" nousresearch/hermes-agent:latest setup
+docker run -it --rm -v "$PWD/data:/opt/data" damyr/hermes-docker:latest setup
 make restart
 ```
 
@@ -52,12 +53,15 @@ automatically"* — so this repo does it instead:
   They stay in the container environment, which the gateway inherits — no
   need to copy them into `/opt/data/.env`.
 - The healthcheck probes `/api/health` on 9119 (public, 200 when serving).
+  Compose runs the probe inline, so it is correct even on a
+  `damyr/hermes-docker` image published before this change.
 
 On the server, in this order:
 
 ```sh
 git pull                                   # this repo, or redeploy via Ansible
-make build BASE_TAG=v1.0.0                 # or pull the v1.0.0 image from CI
+# in .env: HERMES_IMAGE=damyr/hermes-docker:v1.0.0
+make pull                                  # fetch the published image
 docker compose up -d --remove-orphans      # recreate without HERMES_DASHBOARD=1
 make webapp                                # writes webapp.{host,port,enabled}, restarts
 docker compose ps                          # should turn healthy within ~1 min
@@ -197,7 +201,7 @@ Configure once, in **Settings → Secrets and variables → Actions**:
 
 | Kind | Name | Value |
 |---|---|---|
-| Variable *(or Secret)* | `DOCKERHUB_REPOSITORY` | e.g. `damyr/hermes-agent` |
+| Variable *(or Secret)* | `DOCKERHUB_REPOSITORY` | `damyr/hermes-docker` |
 | Secret | `DOCKERHUB_USERNAME` | your Docker Hub user |
 | Secret | `DOCKERHUB_TOKEN` | an access token, **not** your password |
 
